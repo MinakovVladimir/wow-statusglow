@@ -1,0 +1,9 @@
+## Interface: 16001
+## Title: PvPGlow
+## Notes: Рамка по краю экрана, пока включён PvP; таймер до снятия флага; предупреждение перед действием, которое включит PvP. /pvpglow
+## Author: MinakovVladimir
+## Version: 1.0
+## SavedVariables: PvPGlowDB
+
+PvPGlow.lua
+Settings.lua
