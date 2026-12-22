@@ -12,5 +12,5 @@ read_globals = {
   "UnitCanAssist", "UnitIsPlayer", "UnitName", "UnitFactionGroup",
   "GetPVPTimer", "IsPVPTimerRunning", "GetPVPDesired", "IsInInstance",
   "UIWidgetTopCenterContainerFrame", "issecretvalue", "C_Secrets", "InCombatLockdown", "CreateColor",
-  "Enum", "C_SpellBook", "C_Spell", "IsPlayerSpell", "AuraUtil", "C_UnitAuras", "RegisterStateDriver",
+  "Enum", "C_SpellBook", "C_Spell", "IsPlayerSpell", "AuraUtil", "C_UnitAuras", "RegisterStateDriver", "C_NamePlate", "issecure", "C_CVar", "C_Timer",
 }

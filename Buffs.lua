@@ -10,7 +10,7 @@
 local _, ns = ...
 
 ns.defaults(
-  { buffs = true, buffThreshold = 60, buffMissing = true, buffSound = true },
+  { buffs = true, buffThreshold = 60, buffMissing = true, buffSound = true, buffSoundKey = "MAP_PING" },
   { known = {}, knownOrder = 0 })
 
 local MIN_DURATION = 300  -- баффы короче не запоминаем
@@ -20,7 +20,6 @@ local MAX = 10            -- кнопок в пуле
 local TICK = 0.25
 local RESCAN = 2          -- вне боя: перечитать ауры не реже раза в 2 с (на случай пропущенного UNIT_AURA)
 local QUIET_AFTER_LOAD = 5
-local ALERT_SOUND = 12867 -- SOUNDKIT.ALARM_CLOCK_WARNING_2: мягче, чем сигнал PvP
 local TIMER_GAP = 20      -- отступ под таймером PvP, если он показан
 
 local say, secret = ns.say, ns.secret
@@ -345,7 +344,7 @@ local function update()
       end
     end
   end
-  if alertNow and db.buffSound then pcall(PlaySound, ALERT_SOUND, "Master") end
+  if alertNow and db.buffSound then ns.playSound(ns.db().buffSoundKey) end
 
   -- ряд значков под таймером PvP (если он показан), по центру
   local off = (ns.pvpTimer and ns.pvpTimer:IsShown()) and -TIMER_GAP or 0
@@ -434,7 +433,7 @@ ns.module({
   end,
   test = function()
     previewUntil = GetTime() + 5
-    if ns.db().buffSound then pcall(PlaySound, ALERT_SOUND, "Master") end
+    if ns.db().buffSound then ns.playSound(ns.db().buffSoundKey) end
     dirty = true
     update()
   end,

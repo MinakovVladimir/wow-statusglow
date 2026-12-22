@@ -118,6 +118,30 @@ local function checkbox(panel, anchor, key, text, tip, first)
   return cb
 end
 
+-- выбор звука в строке галочки cb: [<] название [>] [Прослушать]; при смене — сразу проиграть
+local function soundPicker(panel, cb, key)
+  local function step(dir)
+    local list = ns.SOUNDS
+    local i = (ns.soundIndex(ns.db()[key]) - 1 + dir) % #list + 1
+    ns.db()[key] = list[i].key
+    ns.playSound(list[i].key)
+    ns.apply()
+  end
+  local prevS = button(panel, "<", 24)
+  prevS:SetPoint("LEFT", cb.text, "RIGHT", 12, 0)
+  local name = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+  name:SetPoint("LEFT", prevS, "RIGHT", 4, 0)
+  name:SetWidth(150)
+  local nextS = button(panel, ">", 24)
+  nextS:SetPoint("LEFT", name, "RIGHT", 4, 0)
+  local listen = button(panel, "Прослушать", 100)
+  listen:SetPoint("LEFT", nextS, "RIGHT", 8, 0)
+  prevS:SetScript("OnClick", function() step(-1) end)
+  nextS:SetScript("OnClick", function() step(1) end)
+  listen:SetScript("OnClick", function() ns.playSound(ns.db()[key]) end)
+  onRefresh(panel, function(d) name:SetText(ns.SOUNDS[ns.soundIndex(d[key])].label) end)
+end
+
 local function finish(panel, page)
   local function refresh()
     local d = ns.db()
@@ -210,12 +234,17 @@ local function buildPvP()
     function(v) return v > 0 and (v .. " пикс.") or "нет" end)
 
   local a = checkbox(panel, glow, "sound", "Звук при включении PvP", nil, true)
+  soundPicker(panel, a, "pvpSoundKey")
   a = checkbox(panel, a, "timer", "Таймер сверху по центру: «PvP 4:32»",
     "Сколько осталось до снятия флага (5 минут после боя).\nЕсли PvP включён вручную (/pvp) — просто «PvP».")
   a = checkbox(panel, a, "warnAttack", "Предупреждать: «Атака включит PvP»",
     "У цели включён PvP, у вас нет: стражник, NPC другой фракции, игрок Орды с PvP.")
-  checkbox(panel, a, "warnAssist", "Предупреждать: «Помощь включит PvP»",
+  a = checkbox(panel, a, "warnAssist", "Предупреждать: «Помощь включит PvP»",
     "Цель — игрок своей фракции с включённым PvP.\nЛечение или бафф включит PvP и вам.")
+  checkbox(panel, a, "plateMarks", "Метка «PvP» над головой — без выбора цели",
+    "Над полоской здоровья тех, кого отмечают две галочки выше.\n"
+    .. "Рядом с квестовым значком (меч, мешочек), если он есть.\n"
+    .. "Вне боя видна, только если в настройках игры включено\n«Всегда показывать индикаторы здоровья».")
   return finish(panel, "pvp")
 end
 
@@ -244,6 +273,8 @@ local function buildBuffs()
   a = checkbox(panel, thr, "buffMissing", "Показывать и пропавшие баффы",
     "Бафф уже спал или персонаж умер — серый значок с надписью «нет», пока не наложите заново.", true)
   a = checkbox(panel, a, "buffSound", "Звук, когда бафф пора обновить")
+
+  soundPicker(panel, a, "buffSoundKey")
 
   local head = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
   head:SetPoint("TOPLEFT", a, "BOTTOMLEFT", 4, -16)

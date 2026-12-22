@@ -8,6 +8,7 @@ ns.defaults({
   thickness = 2,      -- толщина в физических пикселях экрана
   glow = 16,          -- размытие внутрь от линии, физические пиксели; 0 — без него
   sound = true,       -- сигнал при включении флага
+  pvpSoundKey = "RAID_WARNING", -- какой: ключ из ns.SOUNDS
   timer = true,       -- «PvP 4:32» сверху по центру
   warnAttack = true,  -- «Атака включит PvP»: враждебная цель с PvP, у игрока PvP нет
   warnAssist = true,  -- «Помощь включит PvP»: дружественный игрок с PvP
@@ -17,7 +18,6 @@ local FLAG_MS = 300000       -- флаг спадает через 5 минут 
 local QUIET_AFTER_LOAD = 3   -- секунд после экрана загрузки без вспышки и звука
 local FLASH_TIME = 0.6       -- одна вспышка рамки при включении флага
 local TICK = 0.2             -- период опроса состояния (события в Forever могут отличаться)
-local ALERT_SOUND = 8959     -- SOUNDKIT.RAID_WARNING
 
 local say = ns.say
 
@@ -157,6 +157,9 @@ local function inPvPInstance()
   return (inInstance and (kind == "pvp" or kind == "arena")) and true or false
 end
 
+-- метки над головами не нужны: PvP уже включён или идёт поле боя / арена (для PvPMarks.lua)
+function ns.pvpMarksOff() return playerFlag() or inPvPInstance() end
+
 -- секунд до снятия флага; nil — таймер не идёт (флаг включён вручную, вражеская зона и т. п.)
 local function secondsLeft()
   if not GetPVPTimer then return end
@@ -210,7 +213,7 @@ local flashStart
 
 local function alert()
   flashStart = GetTime()
-  if ns.db().sound then pcall(PlaySound, (SOUNDKIT and SOUNDKIT.RAID_WARNING) or ALERT_SOUND, "Master") end
+  if ns.db().sound then ns.playSound(ns.db().pvpSoundKey) end
 end
 
 local function update()

@@ -67,6 +67,29 @@ function ns.call(f, ...)
   return table.concat(out, ", ")
 end
 
+-- звуки на выбор для модулей: все есть в клиенте Forever (их играет интерфейс Blizzard);
+-- от тихих к заметным
+ns.SOUNDS = {
+  { key = "MAP_PING", id = 3175, label = "Пинг карты" },
+  { key = "TUTORIAL_POPUP", id = 7355, label = "Подсказка" },
+  { key = "UI_BNET_TOAST", id = 18019, label = "Колокольчик" },
+  { key = "UI_AUTO_QUEST_COMPLETE", id = 23404, label = "Мягкий сигнал" },
+  { key = "UI_EVENT_SCHEDULER_CHIME", id = 278769, label = "Звон напоминания" },
+  { key = "IG_PLAYER_INVITE", id = 880, label = "Приглашение" },
+  { key = "ALARM_CLOCK_WARNING_2", id = 12867, label = "Будильник" },
+  { key = "RAID_WARNING", id = 8959, label = "Рейдовое оповещение" },
+}
+
+function ns.soundIndex(key)
+  for i, s in ipairs(ns.SOUNDS) do if s.key == key then return i end end
+  return 1
+end
+
+function ns.playSound(key)
+  local s = ns.SOUNDS[ns.soundIndex(key)]
+  pcall(PlaySound, (SOUNDKIT and SOUNDKIT[s.key]) or s.id, "Master")
+end
+
 function ns.fmtTime(s)
   s = math.ceil(s)
   if s >= 60 then return string.format("%d:%02d", math.floor(s / 60), s % 60) end

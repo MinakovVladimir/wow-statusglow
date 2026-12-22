@@ -2,11 +2,12 @@
 ## Title: StatusGlow
 ## Notes: Состояния персонажа, которые легко прозевать: рамка по краю экрана при PvP, напоминания о своих баффах (клик — наложить заново). /statusglow
 ## Author: MinakovVladimir
-## Version: 2.1
+## Version: 2.2
 ## SavedVariables: StatusGlowDB
 ## SavedVariablesPerCharacter: StatusGlowCharDB
 
 Core.lua
 PvP.lua
+PvPMarks.lua
 Buffs.lua
 Settings.lua
