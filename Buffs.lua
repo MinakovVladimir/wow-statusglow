@@ -106,27 +106,50 @@ local function learn(name, sid, icon)
   if ns.settingsRefresh then ns.settingsRefresh() end
 end
 
--- прочитать ауры игрока; false — данные сейчас скрыты (тогда остаётся прошлое чтение)
+local scanInfo = "ещё не было" -- итог последнего чтения, для /sglow debug
+
+-- прочитать ауры игрока; false — данные сейчас скрыты (тогда остаётся прошлое чтение).
+-- Отдельная аура может быть секретной всегда (так помечены некоторые заклинания) — из-за неё
+-- не бросаем всё чтение: для такой ауры оставляем прошлые данные.
 local function scan()
-  if aurasSecret() then return false end
+  if aurasSecret() then
+    scanInfo = "ауры скрыты (ShouldAurasBeSecret)"
+    return false
+  end
   local found, toLearn = {}, {}
+  local hidden = 0 -- аур, у которых не прочитать даже название
   local canLearn = ns.db().buffs and not InCombatLockdown()
-  local ok = pcall(forEachBuff, function(a)
-    local name, exp, dur, src, sid, mod = a.name, a.expirationTime, a.duration, a.sourceUnit, a.spellId, a.timeMod
-    if secret(name) or secret(exp) or secret(dur) or secret(src) or secret(sid) or secret(mod) then
-      error("secret")
-    end
+  local ok, err = pcall(forEachBuff, function(a)
+    local name = a.name
+    if secret(name) then hidden = hidden + 1; return end
     if not name then return end
+    local exp, dur, src, sid, mod = a.expirationTime, a.duration, a.sourceUnit, a.spellId, a.timeMod
+    if secret(exp) or secret(dur) or secret(mod) then
+      found[name] = seen[name] or { exp = 0, dur = 0, mod = 1 } -- бафф есть, срок не прочитать
+      return
+    end
     found[name] = { exp = exp or 0, dur = dur or 0, mod = (mod and mod > 0) and mod or 1 }
-    if canLearn and src == "player" and dur and dur >= MIN_DURATION and sid and not ns.char().known[name]
-      and ignore[name] ~= (exp or 0) and knows(sid) then
+    if canLearn and not secret(src) and not secret(sid) and src == "player" and dur and dur >= MIN_DURATION
+      and sid and not ns.char().known[name] and ignore[name] ~= (exp or 0) and knows(sid) then
       toLearn[#toLearn + 1] = { name, sid, a.icon }
     end
   end)
-  if not ok then return false end
+  if not ok then
+    scanInfo = "ошибка: " .. tostring(err)
+    return false
+  end
+  -- есть ауры без названия: запомненный бафф может быть среди них — не объявлять его пропавшим
+  if hidden > 0 then
+    for name in pairs(ns.char().known) do
+      if not found[name] and seen[name] then found[name] = seen[name] end
+    end
+  end
   seen = found
   scanned = true
   lastScan = GetTime()
+  local n = 0
+  for _ in pairs(found) do n = n + 1 end
+  scanInfo = string.format("успешно, аур %d%s", n, hidden > 0 and (", скрытых " .. hidden) or "")
   -- «Забыть» действует, пока висит та же аура; новое наложение (другой exp) или её конец снимают запрет
   for name, exp in pairs(ignore) do
     if not found[name] or found[name].exp ~= exp then ignore[name] = nil end
@@ -366,7 +389,7 @@ local function dump()
   say("Баффы: ауры секретны сейчас = " .. tostring(aurasSecret())
     .. "; ShouldAurasBeSecret() = " .. ((cs and cs.ShouldAurasBeSecret) and call(cs.ShouldAurasBeSecret) or "нет функции")
     .. "; AuraUtil.ForEachAura: " .. ((AuraUtil and AuraUtil.ForEachAura) and "есть" or "нет")
-    .. "; прочитано: " .. tostring(scanned and true or false)
+    .. "; последнее чтение: " .. scanInfo .. string.format(" (%.0f с назад)", GetTime() - lastScan)
     .. "; кнопки: " .. (overlays and "есть" or "нет"))
   local now, thr = GetTime(), ns.db().buffThreshold
   local list = ordered()
@@ -379,6 +402,13 @@ local function dump()
       it.name, tostring(it.e.id), tostring(r.castId), tostring(r.usable), it.e.off and " (выкл)" or "",
       a and (a.exp == 0 and "без срока" or ns.fmtTime(math.max(0, (a.exp - now) / a.mod))) or "нет",
       tostring(st or "ок")))
+    if C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName then
+      local ok, d = pcall(C_UnitAuras.GetAuraDataBySpellName, "player", it.name, "HELPFUL")
+      local txt = not ok and ("ошибка " .. tostring(d)) or not d and "нет"
+        or (secret(d.expirationTime) and "срок секретный")
+        or (d.expirationTime == 0 and "без срока" or ns.fmtTime(math.max(0, d.expirationTime - now)))
+      say("   напрямую из API: " .. txt)
+    end
   end
 end
 
