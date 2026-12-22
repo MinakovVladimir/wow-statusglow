@@ -1,9 +1,8 @@
--- PvPGlow: тонкая рамка по краю экрана, пока на персонаже PvP-флаг; таймер до снятия флага;
+-- StatusGlow, модуль PvP: тонкая рамка по краю экрана, пока на персонаже PvP-флаг; таймер до снятия флага;
 -- предупреждение у рамки цели, если действие по ней включит PvP. На полях боя и аренах выключено.
--- /pvpglow — настройки, /pvpglow help — команды.
-local ADDON, ns = ...
+local _, ns = ...
 
-local DEFAULTS = {
+ns.defaults({
   r = 0.64, g = 0.21, b = 0.93, -- фиолетовый, как у эпических предметов
   alpha = 1,          -- яркость рамки, 0.2..1
   thickness = 2,      -- толщина в физических пикселях экрана
@@ -12,8 +11,7 @@ local DEFAULTS = {
   timer = true,       -- «PvP 4:32» сверху по центру
   warnAttack = true,  -- «Атака включит PvP»: враждебная цель с PvP, у игрока PvP нет
   warnAssist = true,  -- «Помощь включит PvP»: дружественный игрок с PvP
-}
-ns.DEFAULTS = DEFAULTS
+})
 
 local FLAG_MS = 300000       -- флаг спадает через 5 минут после боя
 local QUIET_AFTER_LOAD = 3   -- секунд после экрана загрузки без вспышки и звука
@@ -21,20 +19,7 @@ local FLASH_TIME = 0.6       -- одна вспышка рамки при вкл
 local TICK = 0.2             -- период опроса состояния (события в Forever могут отличаться)
 local ALERT_SOUND = 8959     -- SOUNDKIT.RAID_WARNING
 
-local db
-function ns.db()
-  if not db then
-    if type(PvPGlowDB) ~= "table" then PvPGlowDB = {} end
-    db = PvPGlowDB
-    for k, v in pairs(DEFAULTS) do
-      if db[k] == nil then db[k] = v end
-    end
-  end
-  return db
-end
-
-local function say(msg) DEFAULT_CHAT_FRAME:AddMessage("|cffa335eePvPGlow|r: " .. msg) end
-ns.say = say
+local say = ns.say
 
 -- ---------------------------------------------------------------- рамка
 local border = CreateFrame("Frame", nil, UIParent)
@@ -95,23 +80,11 @@ texts:SetAllPoints(UIParent)
 texts:SetFrameStrata("HIGH")
 texts:EnableMouse(false)
 
+-- таймер — первая строка сверху по центру (ns.top); под ним — напоминания о баффах
 local timerText = texts:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+timerText:SetPoint("TOP", ns.top, "TOP", 0, 0)
 timerText:Hide()
-
--- сверху по центру; если там виджет зоны (башни Восточных Чумных земель, Силитус) — под ним
-local timerUnder
-local function placeTimer()
-  local w = UIWidgetTopCenterContainerFrame
-  local under = (w and w:IsVisible() and (w:GetHeight() or 0) > 1) and w or nil
-  if under == timerUnder and timerText:GetNumPoints() > 0 then return end
-  timerUnder = under
-  timerText:ClearAllPoints()
-  if under then
-    timerText:SetPoint("TOP", under, "BOTTOM", 0, -4)
-  else
-    timerText:SetPoint("TOP", UIParent, "TOP", 0, -8)
-  end
-end
+ns.pvpTimer = timerText
 
 local warnText = texts:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 warnText:Hide()
@@ -166,7 +139,7 @@ local function placeWarning()
   elseif mode == "right" then
     warnText:SetPoint("LEFT", tf, "RIGHT", 4, 0)
   else
-    warnText:SetPoint("TOP", UIParent, "TOP", 0, -30)
+    warnText:SetPoint("CENTER", UIParent, "CENTER", 0, 140) -- рамки цели нет: над персонажем, не на ряду значков сверху
   end
 end
 
@@ -204,7 +177,7 @@ end
 
 -- Forever — движок современного клиента: часть Unit-функций может вернуть «секретное» значение,
 -- проверка которого на истинность — ошибка Lua. Такие цели пропускаем.
-local function secret(v) return issecretvalue and issecretvalue(v) or false end
+local secret = ns.secret
 
 local function identityHidden(unit)
   local cs = C_Secrets
@@ -230,8 +203,8 @@ end
 
 local active        -- рамка показана из-за флага
 local loaded        -- первое обновление после входа уже было (при входе с флагом — без сигнала)
-local preview       -- открыта страница настроек
-local previewUntil  -- /pvpglow test
+local preview       -- открыта страница настроек PvP
+local previewUntil  -- /statusglow test
 local quietUntil = math.huge -- до первого PLAYER_ENTERING_WORLD и на время экрана загрузки — без сигнала
 local flashStart
 
@@ -241,7 +214,8 @@ local function alert()
 end
 
 local function update()
-  if not db then return end
+  if not ns.ready() then return end
+  local db = ns.db()
   local now = GetTime()
   if previewUntil and now >= previewUntil then previewUntil = nil end
   local flagged, ffa = playerFlag()
@@ -250,7 +224,7 @@ local function update()
   if on ~= active then
     if on and loaded and now >= quietUntil then alert() end
     active = on
-    if ns.logging then say("рамка " .. (on and "включена" or "выключена")) end
+    if ns.pvpLogging then say("рамка " .. (on and "включена" or "выключена")) end
   end
   loaded = true
 
@@ -258,7 +232,7 @@ local function update()
   border:SetShown(showBorder)
 
   if db.timer and showBorder then
-    placeTimer()
+    ns.placeTop()
     timerText:SetText(active and timerString(ffa) or "PvP 4:32")
     timerText:Show()
   else
@@ -280,43 +254,11 @@ local function update()
   end
 end
 
--- ---------------------------------------------------------------- для настроек
-function ns.apply()
-  layout()
-  paint()
-  update()
-end
-
-function ns.setPreview(on)
-  preview = on and true or nil
-  update()
-end
-
-function ns.test()
-  previewUntil = GetTime() + 5
-  alert()
-  update()
-end
-
 -- ---------------------------------------------------------------- диагностика
-local function call(name, ...)
-  local f = _G[name]
-  if type(f) ~= "function" then return "|cffff6060нет функции|r" end
-  local res = { pcall(f, ...) }
-  if not res[1] then return "|cffff6060ошибка|r " .. tostring(res[2]) end
-  local out = {}
-  for i = 2, #res do
-    local okS, s = pcall(tostring, res[i])
-    out[#out + 1] = okS and s or "(секрет)"
-  end
-  if #out == 0 then return "(ничего)" end
-  return table.concat(out, ", ")
-end
+local call = ns.call
 
 local function dump()
-  local version, build, _, toc = GetBuildInfo()
-  say(string.format("клиент %s (%s), interface %s", tostring(version), tostring(build), tostring(toc)))
-  say("UnitIsPVP(player) = " .. call("UnitIsPVP", "player")
+  say("PvP: UnitIsPVP(player) = " .. call("UnitIsPVP", "player")
     .. "; UnitIsPVPFreeForAll(player) = " .. call("UnitIsPVPFreeForAll", "player"))
   say("GetPVPDesired() = " .. call("GetPVPDesired")
     .. "; GetPVPTimer() = " .. call("GetPVPTimer")
@@ -324,10 +266,6 @@ local function dump()
   say("IsInInstance() = " .. call("IsInInstance")
     .. "; UnitFactionGroup(player) = " .. call("UnitFactionGroup", "player")
     .. "; GetPhysicalScreenSize() = " .. call("GetPhysicalScreenSize"))
-  local cs = C_Secrets
-  say("C_Secrets.HasSecretRestrictions() = "
-    .. ((cs and cs.HasSecretRestrictions) and tostring(cs.HasSecretRestrictions()) or "нет функции")
-    .. "; issecretvalue: " .. (issecretvalue and "есть" or "нет"))
   if UnitExists("target") then
     say("цель " .. call("UnitName", "target")
       .. ": UnitIsPVP = " .. call("UnitIsPVP", "target")
@@ -347,6 +285,36 @@ local function dump()
 end
 
 local LOG_EVENTS = { PLAYER_FLAGS_CHANGED = true, UNIT_FACTION = true, UNIT_FLAGS = true }
+
+-- ---------------------------------------------------------------- модуль
+ns.module({
+  name = "pvp",
+  init = function()
+    layout()
+    paint()
+  end,
+  apply = function()
+    layout()
+    paint()
+    update()
+  end,
+  setPreview = function(page, on)
+    if page ~= "pvp" then return end
+    preview = on and true or nil
+    update()
+  end,
+  test = function()
+    previewUntil = GetTime() + 5
+    alert()
+    update()
+  end,
+  debug = dump,
+})
+
+ns.command("pvplog", "события PvP-флага в чат вкл/выкл", function()
+  ns.pvpLogging = not ns.pvpLogging or nil
+  say("события PvP-флага в чат: " .. (ns.pvpLogging and "вкл" or "выкл"))
+end)
 
 -- ---------------------------------------------------------------- события и опрос
 local driver = CreateFrame("Frame")
@@ -370,14 +338,6 @@ driver:SetScript("OnUpdate", function(_, elapsed)
 end)
 
 driver:SetScript("OnEvent", function(_, event, arg1)
-  if event == "ADDON_LOADED" then
-    if arg1 == ADDON then
-      ns.db()
-      layout()
-      paint()
-    end
-    return
-  end
   if (event == "PLAYER_FLAGS_CHANGED" or event == "UNIT_FACTION" or event == "UNIT_FLAGS")
     and arg1 ~= "player" and arg1 ~= "target" then
     return
@@ -386,11 +346,11 @@ driver:SetScript("OnEvent", function(_, event, arg1)
     quietUntil = math.huge
   elseif event == "PLAYER_ENTERING_WORLD" then
     quietUntil = GetTime() + QUIET_AFTER_LOAD
-    if db then layout() end
-  elseif (event == "UI_SCALE_CHANGED" or event == "DISPLAY_SIZE_CHANGED") and db then
+    if ns.ready() then layout() end
+  elseif (event == "UI_SCALE_CHANGED" or event == "DISPLAY_SIZE_CHANGED") and ns.ready() then
     layout()
   end
-  if ns.logging and LOG_EVENTS[event] then
+  if ns.pvpLogging and LOG_EVENTS[event] then
     say(event .. "(" .. tostring(arg1) .. "): UnitIsPVP = " .. call("UnitIsPVP", "player")
       .. "; GetPVPTimer = " .. call("GetPVPTimer") .. "; IsPVPTimerRunning = " .. call("IsPVPTimerRunning"))
   end
@@ -399,43 +359,8 @@ end)
 
 -- в Forever набор событий может отличаться: незнакомое событие не должно ломать загрузку
 for _, e in ipairs({
-  "ADDON_LOADED", "PLAYER_ENTERING_WORLD", "PLAYER_LEAVING_WORLD", "PLAYER_FLAGS_CHANGED", "UNIT_FACTION", "UNIT_FLAGS",
+  "PLAYER_ENTERING_WORLD", "PLAYER_LEAVING_WORLD", "PLAYER_FLAGS_CHANGED", "UNIT_FACTION", "UNIT_FLAGS",
   "PLAYER_TARGET_CHANGED", "ZONE_CHANGED_NEW_AREA", "UI_SCALE_CHANGED", "DISPLAY_SIZE_CHANGED",
 }) do
   pcall(driver.RegisterEvent, driver, e)
-end
-
--- ---------------------------------------------------------------- /pvpglow
-local function toggle(key, label)
-  local d = ns.db()
-  d[key] = not d[key]
-  say(label .. ": " .. (d[key] and "вкл" or "выкл"))
-  if ns.settingsRefresh then ns.settingsRefresh() end
-  update()
-end
-
-local function help()
-  say("/pvpglow — настройки; test — показать рамку со вспышкой и звуком;"
-    .. " sound — звук; timer — таймер; debug — значения API в чат; log — события флага в чат")
-end
-
-SLASH_PVPGLOW1 = "/pvpglow"
-SlashCmdList.PVPGLOW = function(msg)
-  local cmd = (msg or ""):lower():match("^%s*(%S*)")
-  if cmd == "" or cmd == "config" then
-    if not (ns.openSettings and ns.openSettings()) then help() end
-  elseif cmd == "test" then
-    ns.test()
-  elseif cmd == "sound" then
-    toggle("sound", "звук")
-  elseif cmd == "timer" then
-    toggle("timer", "таймер")
-  elseif cmd == "debug" then
-    dump()
-  elseif cmd == "log" then
-    ns.logging = not ns.logging or nil
-    say("события флага в чат: " .. (ns.logging and "вкл" or "выкл"))
-  else
-    help()
-  end
 end
