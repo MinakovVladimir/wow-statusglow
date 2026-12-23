@@ -10,7 +10,8 @@
 local _, ns = ...
 
 ns.defaults(
-  { buffs = true, buffThreshold = 60, buffMissing = true, buffSound = true, buffSoundKey = "MAP_PING" },
+  { buffs = true, buffThreshold = 60, buffMissing = true, buffSound = true, buffSoundKey = "MAP_PING",
+    buffPos = false }, -- { x, y }: верх ряда значков от центра экрана; false — сверху по центру, под таймером PvP
   { known = {}, knownOrder = 0 })
 
 local MIN_DURATION = 300  -- баффы короче не запоминаем
@@ -305,12 +306,100 @@ local function applyOverlays(shown)
   dirty = false
 end
 
+-- ---------------------------------------------------------------- перемещение ряда
+-- /sglow move или кнопка в настройках: рамка-ручка поверх ряда, тянуть мышью, ПКМ — готово. Только вне боя.
+local moving
+local mover = CreateFrame("Frame", nil, UIParent)
+mover:SetFrameStrata("DIALOG")
+mover:SetSize(220, ICON + 20)
+mover:SetMovable(true)
+mover:SetClampedToScreen(true)
+mover:EnableMouse(true)
+mover:RegisterForDrag("LeftButton")
+mover:Hide()
+do
+  local bg = mover:CreateTexture(nil, "BACKGROUND")
+  bg:SetAllPoints()
+  bg:SetColorTexture(0.64, 0.21, 0.93, 0.3)
+  local hint = mover:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  hint:SetPoint("TOP", mover, "BOTTOM", 0, -4) -- под рамкой: у верхнего края над ней не видно
+  hint:SetText("Значки баффов: тяните мышью. ПКМ — готово")
+end
+
+local function timerOffset()
+  return (ns.pvpTimer and ns.pvpTimer:IsShown()) and -TIMER_GAP or 0
+end
+
+-- после смены разрешения или масштаба ряд не должен уйти за край экрана
+local function rowAnchor(off)
+  local pos = ns.db().buffPos
+  if type(pos) == "table" and type(pos.x) == "number" and type(pos.y) == "number" then
+    local hw, hh = UIParent:GetWidth() / 2, UIParent:GetHeight() / 2
+    local x = math.max(-hw + ICON, math.min(hw - ICON, pos.x))
+    local y = math.max(-hh + ICON + 20, math.min(hh, pos.y))
+    return "TOP", UIParent, "CENTER", x, y
+  end
+  return "TOP", ns.top, "TOP", 0, off
+end
+
+local function placeMover()
+  mover:ClearAllPoints()
+  mover:SetPoint(rowAnchor(timerOffset()))
+end
+
+local update -- ниже
+
+function ns.moveBuffs(on)
+  if on and InCombatLockdown() then
+    say("в бою значки не двигаются — после боя")
+    return
+  end
+  moving = on and true or nil
+  if moving then
+    placeMover()
+    -- настройки закрываем штатно (с вопросом о неприменённых изменениях игры); рамка и так поверх них
+    if SettingsPanel and SettingsPanel:IsShown() and SettingsPanel.Close then pcall(SettingsPanel.Close, SettingsPanel, true) end
+  end
+  mover:SetShown(moving == true)
+  dirty = true
+  update()
+end
+
+function ns.resetBuffPos()
+  ns.db().buffPos = false
+  if moving then placeMover() end
+  dirty = true
+  update()
+  if ns.settingsRefresh then ns.settingsRefresh() end
+end
+
+local function dragDone(self)
+  if not self.dragging then return end
+  self.dragging = nil
+  self:StopMovingOrSizing()
+  local cx, cy = UIParent:GetCenter()
+  local x, top = self:GetCenter(), self:GetTop()
+  if x and top and cx then
+    local k = self:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    ns.db().buffPos = { x = math.floor(x * k - cx + 0.5), y = math.floor(top * k - cy + 0.5) }
+  end
+  placeMover()
+  dirty = true
+  update()
+  if ns.settingsRefresh then ns.settingsRefresh() end
+end
+
+mover:SetScript("OnDragStart", function(self) self.dragging = true; self:StartMoving() end)
+mover:SetScript("OnDragStop", dragDone)
+mover:SetScript("OnHide", dragDone) -- бой начался посреди перетаскивания: отпустить и запомнить место
+mover:SetScript("OnMouseUp", function(_, btn) if btn == "RightButton" then ns.moveBuffs(false) end end)
+
 -- ---------------------------------------------------------------- обновление
 local preview, previewUntil
 local quietUntil = math.huge
 local prev = {} -- название → прошлое состояние (для сигнала)
 
-local function update()
+function update()
   if not ns.ready() then return end
   local db = ns.db()
   local now = GetTime()
@@ -322,9 +411,9 @@ local function update()
 
   local shown = {}
   local thr = db.buffThreshold
-  local sample = preview or previewUntil
+  local sample = preview or previewUntil or moving
   local alertNow = false
-  if db.buffs and (scanned or sample) and not UnitIsDeadOrGhost("player") then
+  if (db.buffs or moving) and (scanned or sample) and not UnitIsDeadOrGhost("player") then
     for _, it in ipairs(ordered()) do
       local r = rt[it.name]
       if not it.e.off and (not r or r.usable) and #shown < MAX then
@@ -344,15 +433,20 @@ local function update()
       end
     end
   end
+  if moving and #shown == 0 then -- нечего показать для примера — знак вопроса, чтобы было что двигать
+    shown[1] = { name = "?", icon = 134400, st = "low", left = 45, noClick = true }
+  end
   if alertNow and db.buffSound then ns.playSound(ns.db().buffSoundKey) end
 
-  -- ряд значков под таймером PvP (если он показан), по центру
-  local off = (ns.pvpTimer and ns.pvpTimer:IsShown()) and -TIMER_GAP or 0
+  -- ряд значков: куда переместили, иначе под таймером PvP (если он показан), по центру
+  local off = timerOffset()
   if #shown > 0 then ns.placeTop() end
   row:ClearAllPoints()
-  row:SetPoint("TOP", ns.top, "TOP", 0, off)
+  if moving then row:SetPoint("TOP", mover, "TOP", 0, 0) else row:SetPoint(rowAnchor(off)) end
   local total = #shown * ICON + math.max(0, #shown - 1) * GAP
-  local parts = { off, sample and "s" or "" }
+  if moving then mover:SetWidth(math.max(220, total + 16)) end
+  local pos = db.buffPos
+  local parts = { off, sample and "s" or "", type(pos) == "table" and ((pos.x or 0) .. "," .. (pos.y or 0)) or "-" }
   for i, item in ipairs(shown) do
     local f = iconFrame(i)
     f:ClearAllPoints()
@@ -422,6 +516,7 @@ ns.module({
   name = "buffs",
   init = init,
   apply = function()
+    if moving then placeMover() end -- «Сбросить» в настройках во время перемещения
     dirty = true
     update()
   end,
@@ -457,6 +552,15 @@ function ns.forgetBuff(name)
   if ns.settingsRefresh then ns.settingsRefresh() end
 end
 
+ns.command("move", "переместить значки баффов мышью (ПКМ — готово); move reset — на место", function(arg)
+  if arg == "reset" then
+    ns.resetBuffPos()
+    say("значки баффов — снова сверху по центру")
+  else
+    ns.moveBuffs(not moving)
+  end
+end)
+
 ns.command("forget", "забыть все запомненные баффы этого персонажа", function()
   ns.forgetBuff()
   say("запомненные баффы забыты: наложите бафф заново, и он снова появится в списке")
@@ -483,6 +587,10 @@ driver:SetScript("OnEvent", function(_, event, unit)
   if event == "PLAYER_ENTERING_WORLD" then
     quietUntil = GetTime() + QUIET_AFTER_LOAD
   end
+  if event == "PLAYER_REGEN_DISABLED" then
+    if moving then ns.moveBuffs(false) end -- бой: ручку убираем
+    return
+  end
   if event == "PLAYER_REGEN_ENABLED" then
     createOverlays() -- если вход в игру пришёлся на бой
     dirty = true
@@ -496,7 +604,7 @@ driver:SetScript("OnEvent", function(_, event, unit)
 end)
 
 for _, e in ipairs({
-  "PLAYER_ENTERING_WORLD", "PLAYER_LEAVING_WORLD", "PLAYER_REGEN_ENABLED", "SPELLS_CHANGED",
+  "PLAYER_ENTERING_WORLD", "PLAYER_LEAVING_WORLD", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "SPELLS_CHANGED",
   "LEARNED_SPELL_IN_SKILL_LINE", "ADDON_RESTRICTION_STATE_CHANGED", "PLAYER_DEAD", "PLAYER_UNGHOST", "PLAYER_ALIVE",
   "DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED",
 }) do

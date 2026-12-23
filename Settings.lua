@@ -249,7 +249,7 @@ local function buildPvP()
 end
 
 -- ---------------------------------------------------------------- Баффы
-local LIST_ROWS = 12
+local LIST_ROWS = 10
 
 local function buildBuffs()
   local panel, sub = newPage("Баффы", "Баффы",
@@ -276,8 +276,19 @@ local function buildBuffs()
 
   soundPicker(panel, a, "buffSoundKey")
 
+  local move = button(panel, "Переместить значки", 160)
+  move:SetPoint("TOPLEFT", a, "BOTTOMLEFT", 4, -12)
+  move:SetScript("OnClick", function() if ns.moveBuffs then ns.moveBuffs(true) end end)
+  tooltip(move, "Настройки закроются, над значками появится рамка: тяните её мышью.\n"
+    .. "Правая кнопка мыши по рамке — готово. То же — команда /sglow move.")
+  local home = button(panel, "На место", 100)
+  home:SetPoint("LEFT", move, "RIGHT", 8, 0)
+  home:SetScript("OnClick", function() if ns.resetBuffPos then ns.resetBuffPos() end end)
+  tooltip(home, "Вернуть значки сверху по центру, под таймер PvP.")
+  onRefresh(panel, function(d) home:SetEnabled(type(d.buffPos) == "table") end)
+
   local head = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-  head:SetPoint("TOPLEFT", a, "BOTTOMLEFT", 4, -16)
+  head:SetPoint("TOPLEFT", move, "BOTTOMLEFT", 0, -16)
   head:SetText("Баффы этого персонажа")
   local empty = panel:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
   empty:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -8)
